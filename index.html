@@ -1,0 +1,1891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sixshot 3D Aim Trainer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0b0e14;
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+        }
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        .glass-panel {
+            background: rgba(15, 20, 29, 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
+            box-shadow: 0 4px 20px rgba(6, 182, 212, 0.35);
+            transition: all 0.15s ease;
+        }
+        .btn-primary:hover {
+            filter: brightness(1.1);
+            box-shadow: 0 6px 25px rgba(6, 182, 212, 0.5);
+            transform: translateY(-1px);
+        }
+        .btn-primary:active {
+            transform: translateY(1px);
+        }
+        /* Custom range slider styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(51, 65, 85, 0.7);
+            height: 6px;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #06b6d4;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.6);
+        }
+        /* Hitmarker flash animation */
+        @keyframes hitPop {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+        }
+        .hitmarker-active {
+            animation: hitPop 0.14s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden bg-[#0e1217]">
+
+    <!-- Three.js WebGL Container -->
+    <div id="canvasContainer" class="absolute inset-0 w-full h-full z-0"></div>
+
+    <!-- Center Crosshair Overlay (Always crisp HTML/CSS above WebGL) -->
+    <div id="crosshairLayer" class="pointer-events-none fixed inset-0 z-10 hidden items-center justify-center">
+        <div id="crosshairRender" class="relative flex items-center justify-center"></div>
+        <!-- Subtle Hitmarker -->
+        <div id="hitmarker" class="hidden absolute top-1/2 left-1/2 w-5 h-5 pointer-events-none">
+            <svg viewBox="0 0 24 24" class="w-full h-full stroke-white" stroke-width="2.5">
+                <line x1="4" y1="4" x2="9" y2="9"/>
+                <line x1="20" y1="4" x2="15" y2="9"/>
+                <line x1="4" y1="20" x2="9" y2="15"/>
+                <line x1="20" y1="20" x2="15" y2="15"/>
+            </svg>
+        </div>
+    </div>
+
+    <!-- Live Gameplay HUD -->
+    <div id="hud" class="hidden pointer-events-none fixed top-0 left-0 right-0 z-10 flex justify-center pt-4 px-4">
+        <div class="glass-panel rounded-2xl px-6 py-2.5 flex items-center justify-center gap-6 md:gap-9 text-center">
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Score</div>
+                <div id="hudScore" class="font-mono-num text-xl md:text-2xl font-bold text-white leading-tight">0</div>
+            </div>
+            <div class="h-7 w-px bg-slate-700/60"></div>
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Time</div>
+                <div id="hudTime" class="font-mono-num text-xl md:text-2xl font-bold text-cyan-400 leading-tight">60.0</div>
+            </div>
+            <div class="h-7 w-px bg-slate-700/60"></div>
+            <div>
+                <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Accuracy</div>
+                <div id="hudAcc" class="font-mono-num text-xl md:text-2xl font-bold text-emerald-400 leading-tight">100%</div>
+            </div>
+            <div class="h-7 w-px bg-slate-700/60 hidden sm:block"></div>
+            <div class="hidden sm:block">
+                <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Streak</div>
+                <div id="hudStreak" class="font-mono-num text-xl md:text-2xl font-bold text-violet-400 leading-tight">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Metrics Telemetry Strip -->
+    <div id="metricsHud" class="hidden pointer-events-none fixed bottom-4 right-4 z-10">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1.5 text-left text-[11px]">
+            <div><span class="text-slate-400">Out Bar:</span> <span id="mLiveOutBar" class="font-mono-num font-bold text-rose-400">0%</span></div>
+            <div><span class="text-slate-400">Out Box:</span> <span id="mLiveOutBox" class="font-mono-num font-bold text-orange-400">0%</span></div>
+            <div><span class="text-slate-400">Jitter:</span> <span id="mLiveJitter" class="font-mono-num font-bold text-cyan-300">0.00</span></div>
+            <div><span class="text-slate-400">Closeness:</span> <span id="mLiveClose" class="font-mono-num font-bold text-emerald-400">100%</span></div>
+            <div><span class="text-slate-400">1st Move:</span> <span id="mLiveFirstMove" class="font-mono-num font-bold text-white">--ms</span></div>
+            <div><span class="text-slate-400">Dir OK:</span> <span id="mLiveDirOk" class="font-mono-num font-bold text-amber-300">--%</span></div>
+            <div class="col-span-2 sm:col-span-2"><span class="text-slate-400">Hover→Shot:</span> <span id="mLiveHoverClick" class="font-mono-num font-bold text-violet-300">--ms</span></div>
+        </div>
+    </div>
+
+    <!-- Bottom-Left Keybind Hint -->
+    <div id="keybindHint" class="hidden pointer-events-none fixed bottom-4 left-4 z-10 text-xs text-slate-400 font-medium flex items-center gap-2">
+        <span class="px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-200 font-mono-num">R</span> Restart
+        <span class="ml-2 px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-200 font-mono-num">ESC</span> Pause / Cursor
+    </div>
+
+    <!-- CLICK TO START / COUNTDOWN OVERLAY -->
+    <div id="readyCountdownOverlay" class="hidden pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">
+        <div id="readyText" class="text-3xl md:text-5xl font-extrabold tracking-widest text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)] animate-pulse">
+            CLICK TO START
+        </div>
+        <div id="countdownNumber" class="hidden font-mono-num text-8xl md:text-9xl font-extrabold text-cyan-400 drop-shadow-[0_0_30px_rgba(6,182,212,0.75)]">
+            3
+        </div>
+    </div>
+
+    <!-- START SCREEN OVERLAY -->
+    <div id="startScreen" class="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[3px]">
+        <div class="glass-panel rounded-3xl p-8 md:p-10 max-w-md w-full text-center relative">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 text-xs font-semibold tracking-wider uppercase mb-4">
+                3D WebGL • First-Person
+            </div>
+            <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-2">
+                SIX<span class="text-cyan-400">SHOT</span>
+            </h1>
+            <p class="text-slate-400 text-sm mb-6">
+                Authentic 3D Aimlabs-style precision drill. 6 spheres active on the back wall. Click to lock mouse and play.
+            </p>
+
+            <!-- Duration Selector -->
+            <div class="mb-5">
+                <div class="text-[11px] uppercase tracking-widest text-slate-400 font-semibold mb-2">Round Duration</div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button data-duration="30" class="dur-btn py-2.5 rounded-xl font-mono-num text-sm font-bold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-700 transition">30s</button>
+                    <button data-duration="60" class="dur-btn py-2.5 rounded-xl font-mono-num text-sm font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300 transition">60s</button>
+                    <button data-duration="120" class="dur-btn py-2.5 rounded-xl font-mono-num text-sm font-bold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-700 transition">120s</button>
+                </div>
+            </div>
+
+            <!-- Speed Bracket Selector (configurable before starting) -->
+            <div class="mb-5 text-left space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] uppercase tracking-widest text-slate-400 font-semibold">Speed Bracket</span>
+                    <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                        <input id="startSpeedBracketToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-cyan-500 rounded cursor-pointer">
+                        Enabled
+                    </label>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                        <span>Speed</span>
+                        <span id="startValBracketSpeed" class="font-mono-num font-bold text-cyan-400">8.0 m/s</span>
+                    </div>
+                    <input id="startBracketSpeed" type="range" min="0.5" max="20" step="0.5" value="8" class="w-full">
+                </div>
+                <div>
+                    <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                        <span>Zone Length</span>
+                        <span id="startValBracketLength" class="font-mono-num font-bold text-cyan-400">1.6 m</span>
+                    </div>
+                    <input id="startBracketLength" type="range" min="0.2" max="4.0" step="0.1" value="1.6" class="w-full">
+                </div>
+            </div>
+
+            <!-- Personal Best -->
+            <div class="mb-7 py-3 px-4 rounded-2xl bg-slate-900/70 border border-slate-800 flex items-center justify-between">
+                <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Personal Best (<span id="pbDurationLabel">60s</span>)</span>
+                <span id="startScreenPb" class="font-mono-num text-lg font-bold text-amber-400">0</span>
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <button id="startBtn" class="btn-primary w-full py-3.5 rounded-xl text-white font-bold text-lg tracking-wide">
+                    PLAY (LOCK MOUSE)
+                </button>
+                <button id="openSettingsFromStartBtn" class="w-full py-2.5 rounded-xl bg-slate-800/75 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm transition">
+                    Settings &amp; Crosshair
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PAUSE OVERLAY (Shown when Pointer Lock is exited mid-round) -->
+    <div id="pauseOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-8 max-w-sm w-full text-center">
+            <h2 class="text-2xl font-extrabold text-white mb-1">Paused</h2>
+            <p class="text-slate-400 text-xs mb-6">Pointer lock released. Click resume to continue.</p>
+            <div class="flex flex-col gap-3">
+                <button id="resumeBtn" class="btn-primary w-full py-3 rounded-xl text-white font-bold text-base">
+                    RESUME
+                </button>
+                <button id="pauseRestartBtn" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm transition">
+                    RESTART (R)
+                </button>
+                <button id="pauseSettingsBtn" class="w-full py-2.5 rounded-xl bg-slate-800/70 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold text-sm transition">
+                    SETTINGS
+                </button>
+                <button id="pauseMenuBtn" class="w-full py-2.5 rounded-xl bg-transparent hover:bg-slate-800/50 text-slate-400 font-medium text-sm transition">
+                    MAIN MENU
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- RESULTS SCREEN OVERLAY -->
+    <div id="resultsScreen" class="hidden fixed inset-0 z-30 flex items-center justify-center p-3 md:p-6 bg-black/65 backdrop-blur-sm overflow-y-auto">
+        <div class="glass-panel rounded-3xl p-5 md:p-8 max-w-5xl w-full text-center my-auto">
+            <div class="flex items-center justify-between mb-4">
+                <div class="text-left">
+                    <div class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Round Complete (<span id="resDuration">60</span>s)</div>
+                    <h2 class="text-3xl font-extrabold text-white">Results</h2>
+                </div>
+                <div id="newPbBadge" class="hidden px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold uppercase tracking-wider">
+                    New PB!
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Final Score</div>
+                    <div id="resScore" class="font-mono-num text-3xl font-extrabold text-cyan-400">0</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Personal Best</div>
+                    <div id="resPb" class="font-mono-num text-3xl font-extrabold text-amber-400">0</div>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
+                <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Accuracy</div>
+                    <div id="resAcc" class="font-mono-num text-lg font-bold text-emerald-400">0%</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Avg TTK</div>
+                    <div id="resTtk" class="font-mono-num text-lg font-bold text-white">0<span class="text-xs text-slate-400">ms</span></div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Shots/s</div>
+                    <div id="resSps" class="font-mono-num text-lg font-bold text-amber-400">0.0</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400">Hit / Miss</div>
+                    <div class="font-mono-num text-base font-bold text-slate-100">
+                        <span id="resHits">0</span><span class="text-slate-500">/</span><span id="resMisses" class="text-rose-400">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Aim Metrics Summary -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-5">
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Out of Bar</div>
+                    <div id="resOutBar" class="font-mono-num text-sm font-bold text-rose-400">0.0%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Out of Box</div>
+                    <div id="resOutBox" class="font-mono-num text-sm font-bold text-orange-400">0.0%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Jitter</div>
+                    <div id="resJitter" class="font-mono-num text-sm font-bold text-cyan-300">0.00</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Closeness</div>
+                    <div id="resClose" class="font-mono-num text-sm font-bold text-emerald-400">100%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">1st Move</div>
+                    <div id="resFirstMove" class="font-mono-num text-sm font-bold text-white">--ms</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Dir Correct</div>
+                    <div id="resDirOk" class="font-mono-num text-sm font-bold text-amber-300">--%</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 col-span-2 sm:col-span-1">
+                    <div class="text-[9px] uppercase tracking-wider text-slate-400">Hover→Shot</div>
+                    <div id="resHoverClick" class="font-mono-num text-sm font-bold text-violet-300">--ms</div>
+                </div>
+            </div>
+
+            <!-- Route Review Map -->
+            <div id="routeReviewSection" class="hidden mb-6 text-left">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div class="text-[11px] uppercase tracking-widest text-slate-400 font-semibold">Route Review Map (18m × 10m Grid)</div>
+                    <div class="flex items-center gap-1.5">
+                        <button id="routeAllBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300 transition">All</button>
+                        <button id="routePrevBtn" class="px-2 py-1 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-800/70 text-slate-300 hover:bg-slate-700 transition">&larr;</button>
+                        <span id="routeIndexLabel" class="font-mono-num text-[11px] text-slate-300 min-w-[64px] text-center">All</span>
+                        <button id="routeNextBtn" class="px-2 py-1 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-800/70 text-slate-300 hover:bg-slate-700 transition">&rarr;</button>
+                    </div>
+                </div>
+                <div class="relative w-full aspect-[18/10] max-h-[58vh] mx-auto rounded-2xl overflow-hidden bg-slate-950/90 border border-slate-800 shadow-2xl">
+                    <canvas id="routeMapCanvas" class="w-full h-full block"></canvas>
+                </div>
+                <div id="routeDetailLabel" class="mt-2 text-xs font-mono-num text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                    <span>Showing all recorded routes</span>
+                    <span class="flex items-center gap-3">
+                        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>Center</span>
+                        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span>Stray</span>
+                        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Off-bar</span>
+                        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 bg-yellow-200 inline-block"></span>Bar &amp; Dir</span>
+                    </span>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="replayBtn" class="btn-primary flex-1 py-3.5 rounded-xl text-white font-bold text-base">
+                    PLAY AGAIN (R)
+                </button>
+                <button id="resultsSettingsBtn" class="py-3.5 px-5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-base transition">
+                    Settings
+                </button>
+                <button id="resultsMenuBtn" class="py-3.5 px-5 rounded-xl bg-slate-800/70 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold text-base transition">
+                    Menu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settingsModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 md:p-7 max-w-2xl w-full max-h-[90vh] overflow-y-auto relative">
+            <div class="flex items-center justify-between mb-5 pb-3 border-b border-slate-800">
+                <h3 class="text-xl font-bold text-white">Arena &amp; Personalization Settings</h3>
+                <button id="closeSettingsBtn" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Left Column: Aim, FOV, Target, Arena -->
+                <div class="space-y-5">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Horizontal FOV (H-FOV)</span>
+                            <span id="valFov" class="font-mono-num text-cyan-400 font-bold">70°</span>
+                        </div>
+                        <input id="inputFov" type="range" min="50" max="125" step="1" value="70" class="w-full">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Wall Distance (Meters)</span>
+                            <span id="valWallDist" class="font-mono-num text-cyan-400 font-bold">25.0m</span>
+                        </div>
+                        <input id="inputWallDist" type="range" min="10" max="40" step="1" value="25" class="w-full">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Target Radius (Angular Size)</span>
+                            <span id="valTargetSize" class="font-mono-num text-cyan-400 font-bold">0.14m (0.64°)</span>
+                        </div>
+                        <input id="inputTargetSize" type="range" min="0.06" max="0.35" step="0.01" value="0.14" class="w-full">
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between">
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Sixshot Exact Preset</div>
+                            <div class="text-xs text-slate-300 font-mono-num">25m • r=0.14m (~0.64°) • 70° FOV • 0.50 Sens</div>
+                        </div>
+                        <button id="resetExactBtn" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition">Reset</button>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1.5">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Mouse Sensitivity</span>
+                            <span id="valSens" class="font-mono-num text-cyan-400 font-bold">0.50</span>
+                        </div>
+                        <input id="inputSens" type="range" min="0.1" max="3.0" step="0.05" value="0.5" class="w-full">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 font-semibold mb-2">Target Color</label>
+                        <div class="flex items-center gap-2">
+                            <button data-tcolor="#06b6d4" class="tc-btn w-8 h-8 rounded-lg bg-[#06b6d4] transition"></button>
+                            <button data-tcolor="#f43f5e" class="tc-btn w-8 h-8 rounded-lg bg-[#f43f5e] transition"></button>
+                            <button data-tcolor="#facc15" class="tc-btn w-8 h-8 rounded-lg bg-[#facc15] transition"></button>
+                            <button data-tcolor="#a855f7" class="tc-btn w-8 h-8 rounded-lg bg-[#a855f7] transition"></button>
+                            <button data-tcolor="#4ade80" class="tc-btn w-8 h-8 rounded-lg bg-[#4ade80] transition"></button>
+                            <input id="inputTargetColor" type="color" value="#06b6d4" class="w-8 h-8 rounded-lg bg-transparent border border-slate-700 cursor-pointer">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 font-semibold mb-2">Arena Theme</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button data-theme="slate" class="theme-btn py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300 transition">Aimlabs Slate</button>
+                            <button data-theme="dark" class="theme-btn py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300 transition">Dark Matte</button>
+                            <button data-theme="black" class="theme-btn py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300 transition">Pure Black</button>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Right Column: Crosshair Customizer + Live Preview -->
+                <div class="space-y-4">
+                    <label class="block text-xs uppercase tracking-wider text-slate-400 font-semibold">Crosshair Live Preview</label>
+                    <div class="w-full h-24 rounded-2xl bg-[#272e3a] border border-slate-700 flex items-center justify-center relative overflow-hidden">
+                        <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(#94a3b8 1px, transparent 1px); background-size: 16px 16px;"></div>
+                        <div id="crosshairPreview" class="relative flex items-center justify-center"></div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Style</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button data-chstyle="dot" class="chstyle-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300">Dot</button>
+                            <button data-chstyle="cross" class="chstyle-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300">Cross</button>
+                            <button data-chstyle="circle" class="chstyle-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300">Circle+Dot</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Size</span>
+                            <span id="valChSize" class="font-mono-num text-cyan-400 font-bold">6px</span>
+                        </div>
+                        <input id="inputChSize" type="range" min="2" max="18" step="1" value="6" class="w-full">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Thickness</span>
+                            <span id="valChThick" class="font-mono-num text-cyan-400 font-bold">2px</span>
+                        </div>
+                        <input id="inputChThick" type="range" min="1" max="5" step="0.5" value="2" class="w-full">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Gap</span>
+                            <span id="valChGap" class="font-mono-num text-cyan-400 font-bold">3px</span>
+                        </div>
+                        <input id="inputChGap" type="range" min="0" max="12" step="1" value="3" class="w-full">
+                    </div>
+
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Crosshair Color</span>
+                        <input id="inputChColor" type="color" value="#4ade80" class="w-10 h-8 rounded-lg bg-transparent border border-slate-700 cursor-pointer">
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                        <span class="text-xs text-slate-300 font-medium">Streak Bonus Multiplier</span>
+                        <input id="inputStreakBonus" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded cursor-pointer">
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                        <span class="text-xs text-slate-300 font-medium">Multiline Trace Corridor</span>
+                        <input id="inputShowTrace" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded cursor-pointer">
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                        <span class="text-xs text-slate-300 font-medium">Speed Bracket Zone</span>
+                        <input id="inputSpeedBracket" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded cursor-pointer">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Bracket Speed</span>
+                            <span id="valBracketSpeed" class="font-mono-num text-cyan-400 font-bold">8.0 m/s</span>
+                        </div>
+                        <input id="inputBracketSpeed" type="range" min="0.5" max="20" step="0.5" value="8" class="w-full">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="uppercase tracking-wider text-slate-400 font-semibold">Bracket Zone Length</span>
+                            <span id="valBracketLength" class="font-mono-num text-cyan-400 font-bold">1.6 m</span>
+                        </div>
+                        <input id="inputBracketLength" type="range" min="0.2" max="4.0" step="0.1" value="1.6" class="w-full">
+                    </div>
+                </div>
+            </div>
+
+            <button id="saveSettingsBtn" class="btn-primary w-full mt-6 py-3 rounded-xl text-white font-bold text-sm tracking-wide">
+                SAVE &amp; CLOSE
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * SIXSHOT 3D AIM TRAINER (Three.js + Pointer Lock + Procedural Textures)
+         */
+
+        // --- Settings & LocalStorage Persistence ---
+        const DEFAULT_SETTINGS = {
+            duration: 60,
+            sensitivity: 0.2,
+            fov: 70,           // Default FOV matched to Aimlabs
+            wallDistance: 25,  // Exact distance to far spawn wall in meters
+            targetSize: 0.14,  // Sphere radius matched to screenshot (~0.64° angular diameter at 25m)
+            targetColor: '#06b6d4',
+            arenaTheme: 'slate', // 'slate' | 'dark' | 'black'
+            soundProfile: 'pop', // 'pop' | 'tick' | 'thump' | 'mute'
+            streakBonus: true,
+            showTrace: true,
+            speedBracket: true,
+            bracketSpeed: 2.0, // Speed of moving zone along the bar in m/s
+            bracketLength: 0.5, // Length of moving zone in meters
+            chStyle: 'dot',      // 'dot' | 'cross' | 'circle'
+            chSize: 6,
+            chThick: 2,
+            chGap: 3,
+            chColor: '#4ade80'
+        };
+
+        // Helper: Convert Horizontal FOV (deg) to Three.js Vertical FOV (deg) based on aspect ratio
+        function hFovToVFov(hFovDeg, aspect) {
+            const hFovRad = (hFovDeg * Math.PI) / 180;
+            const vFovRad = 2 * Math.atan(Math.tan(hFovRad / 2) / aspect);
+            return (vFovRad * 180) / Math.PI;
+        }
+
+        // Helper: Calculate exact angular diameter of the sphere in degrees
+        function getAngularDiameterDeg(radius, distance) {
+            return (2 * Math.atan(radius / distance) * 180) / Math.PI;
+        }
+
+        let settings = (() => {
+            try {
+                const raw = localStorage.getItem('sixshot_3d_settings_v1');
+                if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+            } catch {}
+            return { ...DEFAULT_SETTINGS };
+        })();
+
+        function saveSettings() {
+            try {
+                localStorage.setItem('sixshot_3d_settings_v1', JSON.stringify(settings));
+            } catch {}
+        }
+
+        function getPersonalBest(dur) {
+            try { return parseInt(localStorage.getItem(`sixshot_3d_pb_${dur}`) || '0', 10); } catch { return 0; }
+        }
+        function setPersonalBest(dur, val) {
+            try { localStorage.setItem(`sixshot_3d_pb_${dur}`, String(val)); } catch {}
+        }
+
+        // --- Web Audio API Synthesizer ---
+        let audioCtx = null;
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playHitSound() {
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(920, now);
+            osc.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(now); osc.stop(now + 0.055);
+        }
+
+        // --- Procedural Canvas Texture Generator (Offline-Ready Aimlabs Grid Walls) ---
+        function createGridTexture(bgHex, lineHex, majorHex) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const cx = c.getContext('2d');
+
+            cx.fillStyle = bgHex;
+            cx.fillRect(0, 0, 512, 512);
+
+            // Subtle fine grid
+            cx.strokeStyle = lineHex;
+            cx.lineWidth = 2;
+            for (let i = 0; i <= 512; i += 64) {
+                cx.beginPath(); cx.moveTo(i, 0); cx.lineTo(i, 512); cx.stroke();
+                cx.beginPath(); cx.moveTo(0, i); cx.lineTo(512, i); cx.stroke();
+            }
+
+            // Major panel border
+            cx.strokeStyle = majorHex;
+            cx.lineWidth = 4;
+            cx.strokeRect(0, 0, 512, 512);
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        // --- Three.js Scene Setup ---
+        const container = document.getElementById('canvasContainer');
+        const scene = new THREE.Scene();
+        const EYE_HEIGHT = 5.0; // Camera positioned at (0, 5.0, 0) looking at center of 18x10m wall
+        const initialVFov = hFovToVFov(settings.fov, window.innerWidth / window.innerHeight);
+        const camera = new THREE.PerspectiveCamera(initialVFov, window.innerWidth / window.innerHeight, 0.1, 120);
+        camera.rotation.order = 'YXZ';
+        camera.position.set(0, EYE_HEIGHT, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        container.appendChild(renderer.domElement);
+
+        // Lighting (clean neutral studio lighting like Aimlabs)
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.95);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.65);
+        dirLight.position.set(4, 12, 6);
+        scene.add(dirLight);
+
+        // Room Geometry (Camera at y=5.0, z=0 looking down -Z at far spawn wall at z=-wallDistance)
+        let WALL_Z = -settings.wallDistance;
+        const ROOM_W = 30;
+        const ROOM_H = 14;
+        const ROOM_DEPTH = 48;
+
+        const roomMeshes = {};
+
+        function buildRoom() {
+            const backGeo = new THREE.PlaneGeometry(ROOM_W, ROOM_H);
+            const floorGeo = new THREE.PlaneGeometry(ROOM_W, ROOM_DEPTH);
+            const sideGeo = new THREE.PlaneGeometry(ROOM_DEPTH, ROOM_H);
+
+            const matBack = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.04 });
+            const matOther = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.03 });
+
+            const backWall = new THREE.Mesh(backGeo, matBack);
+            backWall.position.set(0, ROOM_H / 2, WALL_Z);
+            scene.add(backWall);
+
+            const floor = new THREE.Mesh(floorGeo, matOther);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.set(0, 0, WALL_Z + ROOM_DEPTH / 2);
+            scene.add(floor);
+
+            const ceiling = new THREE.Mesh(floorGeo, matOther);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.set(0, ROOM_H, WALL_Z + ROOM_DEPTH / 2);
+            scene.add(ceiling);
+
+            const leftWall = new THREE.Mesh(sideGeo, matOther);
+            leftWall.rotation.y = Math.PI / 2;
+            leftWall.position.set(-ROOM_W / 2, ROOM_H / 2, WALL_Z + ROOM_DEPTH / 2);
+            scene.add(leftWall);
+
+            const rightWall = new THREE.Mesh(sideGeo, matOther);
+            rightWall.rotation.y = -Math.PI / 2;
+            rightWall.position.set(ROOM_W / 2, ROOM_H / 2, WALL_Z + ROOM_DEPTH / 2);
+            scene.add(rightWall);
+
+            roomMeshes.back = backWall;
+            roomMeshes.floor = floor;
+            roomMeshes.ceiling = ceiling;
+            roomMeshes.leftWall = leftWall;
+            roomMeshes.rightWall = rightWall;
+            roomMeshes.other = [floor, ceiling, leftWall, rightWall];
+            applyArenaTheme();
+        }
+
+        function updateWallDistance() {
+            WALL_Z = -settings.wallDistance;
+            TARGET_Z = WALL_Z + 0.15;
+            roomMeshes.back.position.z = WALL_Z;
+            roomMeshes.floor.position.z = WALL_Z + ROOM_DEPTH / 2;
+            roomMeshes.ceiling.position.z = WALL_Z + ROOM_DEPTH / 2;
+            roomMeshes.leftWall.position.z = WALL_Z + ROOM_DEPTH / 2;
+            roomMeshes.rightWall.position.z = WALL_Z + ROOM_DEPTH / 2;
+            targets.forEach(m => { m.position.z = TARGET_Z; });
+        }
+
+        function applyArenaTheme() {
+            const themes = {
+                slate: { bg: '#3e4652', line: 'rgba(255,255,255,0.06)', major: 'rgba(255,255,255,0.12)', fog: 0x2a313b },
+                dark:  { bg: '#181c23', line: 'rgba(255,255,255,0.045)', major: 'rgba(255,255,255,0.09)', fog: 0x101318 },
+                black: { bg: '#050608', line: 'rgba(255,255,255,0.02)', major: 'rgba(255,255,255,0.05)', fog: 0x050608 }
+            };
+            const t = themes[settings.arenaTheme] || themes.slate;
+
+            const texBack = createGridTexture(t.bg, t.line, t.major);
+            texBack.repeat.set(7, 4);
+            roomMeshes.back.material.map = texBack;
+            roomMeshes.back.material.needsUpdate = true;
+
+            const texSide = createGridTexture(t.bg, t.line, t.major);
+            texSide.repeat.set(6, 4);
+            roomMeshes.other.forEach(m => {
+                m.material.map = texSide;
+                m.material.needsUpdate = true;
+            });
+
+            scene.background = new THREE.Color(t.fog);
+            scene.fog = new THREE.Fog(t.fog, 14, 38);
+        }
+
+        buildRoom();
+
+        // --- Sixshot 3D Targets & Particle Bursts ---
+        const TARGET_COUNT = 6;
+        // Exact Aimlabs Sixshot spawn wall area: 18m wide (-9 to +9) x 10m tall (0 to 10), centered at eye level y=5.0
+        const SPAWN_HALF_W = 9.0;
+        const SPAWN_HALF_H = 5.0;
+        let TARGET_Z = WALL_Z + 0.15; // Slightly in front of the far wall
+
+        const targets = [];      // Array of Three.js Mesh
+        const bursts = [];       // Hit pop particles
+        const raycaster = new THREE.Raycaster();
+        const centerNDC = new THREE.Vector2(0, 0);
+
+        let targetGeo = new THREE.SphereGeometry(settings.targetSize, 24, 24);
+        let targetMaterial = new THREE.MeshStandardMaterial({
+            color: settings.targetColor,
+            emissive: settings.targetColor,
+            emissiveIntensity: 0.35,
+            roughness: 0.3,
+            metalness: 0.1
+        });
+
+        function rebuildTargetAppearance() {
+            targetGeo.dispose();
+            targetGeo = new THREE.SphereGeometry(settings.targetSize, 24, 24);
+            targetMaterial.color.set(settings.targetColor);
+            targetMaterial.emissive.set(settings.targetColor);
+            targets.forEach(m => {
+                m.geometry = targetGeo;
+            });
+        }
+
+        // Multiline Trace (connecting corridor between last hit and next target)
+        let traceBarMesh = null;
+        let tracePerfectLine = null;
+        let traceBracketMesh = null;
+        let traceBracketProgress = 0; // 0 (start ball) to 1 (end ball)
+        let traceBracketLength = 1.6; // Length of the moving speed zone in meters
+        let tracePlayerLine = null;
+        let tracePlayerPoints = [];
+        let tracePlayerColors = [];
+        let traceTarget = null;
+        let traceStartPos = null;
+        let traceBarAngle = 0;
+        let traceTotalMs = 0;
+        let traceOnMs = 0;
+        let traceErrorSum = 0;
+        let traceSampleCount = 0;
+        let recordedRoutes = []; // Saved routes for post-round map review
+        let activeRouteFilter = -1; // -1 = show all routes
+
+        // Advanced Aim Metrics Accumulators
+        let mOutBarMs = 0, mOutBoxMs = 0, mBarTotalMs = 0, mBoxTotalMs = 0;
+        let mFirstMoveTimes = [], mFirstMoveDirCount = 0, mFirstMoveDirCorrect = 0;
+        let mHoverClickTimes = [], mJitterValues = [], mClosenessValues = [];
+        let mRouteStartTime = 0, mWaitingFirstMove = false, mFirstHoverTime = null;
+        const TRACE_BAR_HALF_WIDTH = 0.22; // Narrow corridor half-width in meters
+        const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(WALL_Z + 0.08));
+        const wallIntersectPt = new THREE.Vector3();
+
+        // --- Game State & DOM References ---
+        let gameState = 'menu'; // 'menu' | 'ready' | 'countdown' | 'playing' | 'paused' | 'results'
+        let countdownRemainingMs = 0;
+        let yaw = 0, pitch = 0;
+        let score = 0, hits = 0, misses = 0, streak = 0;
+        let elapsedActiveMs = 0, totalTtkMs = 0;
+        let roundStartMs = 0, lastHitMs = 0, lastFrameMs = performance.now();
+
+        const startScreen = document.getElementById('startScreen');
+        const readyCountdownOverlay = document.getElementById('readyCountdownOverlay');
+        const readyText = document.getElementById('readyText');
+        const countdownNumber = document.getElementById('countdownNumber');
+        const pauseOverlay = document.getElementById('pauseOverlay');
+        const resultsScreen = document.getElementById('resultsScreen');
+        const settingsModal = document.getElementById('settingsModal');
+        const hud = document.getElementById('hud');
+        const metricsHud = document.getElementById('metricsHud');
+        const keybindHint = document.getElementById('keybindHint');
+        const crosshairLayer = document.getElementById('crosshairLayer');
+        const hitmarkerEl = document.getElementById('hitmarker');
+
+        // Floating trace grade popup
+        const traceGradePopup = document.createElement('div');
+        traceGradePopup.className = 'pointer-events-none fixed top-[58%] left-1/2 -translate-x-1/2 z-20 font-mono-num text-sm font-bold transition-opacity duration-300 opacity-0';
+        document.body.appendChild(traceGradePopup);
+        let traceGradeTimer = null;
+
+        function showTraceGradePopup(pct, bonus) {
+            traceGradePopup.textContent = `LINE ${pct.toFixed(0)}% (+${bonus})`;
+            traceGradePopup.style.color = pct >= 80 ? '#4ade80' : (pct >= 50 ? '#fb923c' : '#f43f5e');
+            traceGradePopup.style.opacity = '1';
+            clearTimeout(traceGradeTimer);
+            traceGradeTimer = setTimeout(() => { traceGradePopup.style.opacity = '0'; }, 750);
+        }
+
+        function distPointToSegment2D(px, py, ax, ay, bx, by) {
+            const abx = bx - ax, aby = by - ay;
+            const lenSq = abx * abx + aby * aby;
+            if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+            const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+            return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+        }
+
+        function getTraceColorForDistance(dist) {
+            if (dist <= TRACE_BAR_HALF_WIDTH * 0.45) {
+                return new THREE.Color(0x22c55e); // Green near center
+            } else if (dist <= TRACE_BAR_HALF_WIDTH) {
+                return new THREE.Color(0xf97316); // Orange straying
+            }
+            return new THREE.Color(0xef4444); // Red off-bar
+        }
+
+        function clearTraceBar() {
+            if (traceBarMesh) { scene.remove(traceBarMesh); traceBarMesh.geometry.dispose(); traceBarMesh.material.dispose(); traceBarMesh = null; }
+            if (tracePerfectLine) { scene.remove(tracePerfectLine); tracePerfectLine.geometry.dispose(); tracePerfectLine.material.dispose(); tracePerfectLine = null; }
+            if (traceBracketMesh) { scene.remove(traceBracketMesh); traceBracketMesh.geometry.dispose(); traceBracketMesh.material.dispose(); traceBracketMesh = null; }
+            if (tracePlayerLine) { scene.remove(tracePlayerLine); tracePlayerLine.geometry.dispose(); tracePlayerLine.material.dispose(); tracePlayerLine = null; }
+            traceBracketProgress = 0;
+            tracePlayerPoints = [];
+            tracePlayerColors = [];
+            traceTarget = null;
+            traceStartPos = null;
+            traceErrorSum = 0;
+            traceSampleCount = 0;
+        }
+
+        function updatePlayerTraceLine() {
+            if (tracePlayerPoints.length < 2) return;
+            const positions = new Float32Array(tracePlayerPoints.length * 3);
+            const colors = new Float32Array(tracePlayerPoints.length * 3);
+            for (let i = 0; i < tracePlayerPoints.length; i++) {
+                const p = tracePlayerPoints[i];
+                const c = tracePlayerColors[i] || new THREE.Color(0x22c55e);
+                positions[i * 3] = p.x;
+                positions[i * 3 + 1] = p.y;
+                positions[i * 3 + 2] = p.z;
+                colors[i * 3] = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+            if (!tracePlayerLine) {
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 });
+                tracePlayerLine = new THREE.Line(geo, mat);
+                scene.add(tracePlayerLine);
+            } else {
+                tracePlayerLine.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                tracePlayerLine.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                tracePlayerLine.geometry.computeBoundingSphere();
+            }
+        }
+
+        function createTraceBar(fromPos, toMesh) {
+            clearTraceBar();
+            const toPos = toMesh.position;
+            const dx = toPos.x - fromPos.x;
+            const dy = toPos.y - fromPos.y;
+            const length = Math.hypot(dx, dy);
+            if (length < 0.05) return;
+
+            const zBar = WALL_Z + 0.08;
+            const angle = Math.atan2(dy, dx);
+            traceBarAngle = angle;
+            const barPad = Math.max(settings.targetSize * 1.4, TRACE_BAR_HALF_WIDTH);
+            const barLength = length + barPad * 2;
+
+            const barGeo = new THREE.PlaneGeometry(barLength, TRACE_BAR_HALF_WIDTH * 2);
+            const barMat = new THREE.MeshBasicMaterial({
+                color: 0x10b981,
+                transparent: true,
+                opacity: 0.28,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            traceBarMesh = new THREE.Mesh(barGeo, barMat);
+            traceBarMesh.position.set((fromPos.x + toPos.x) / 2, (fromPos.y + toPos.y) / 2, zBar);
+            traceBarMesh.rotation.z = angle;
+            scene.add(traceBarMesh);
+
+            const pGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(fromPos.x, fromPos.y, zBar + 0.02),
+                new THREE.Vector3(toPos.x, toPos.y, zBar + 0.02)
+            ]);
+            const pMat = new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.8 });
+            tracePerfectLine = new THREE.Line(pGeo, pMat);
+            scene.add(tracePerfectLine);
+
+            // Moving Speed Bracket zone that travels from fromPos -> toPos
+            if (settings.speedBracket) {
+                traceBracketLength = settings.bracketLength;
+                const bGeo = new THREE.PlaneGeometry(traceBracketLength, TRACE_BAR_HALF_WIDTH * 2.25);
+                const bMat = new THREE.MeshBasicMaterial({
+                    color: 0x06b6d4,
+                    transparent: true,
+                    opacity: 0.55,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                });
+                traceBracketMesh = new THREE.Mesh(bGeo, bMat);
+                traceBracketMesh.position.set(fromPos.x, fromPos.y, zBar + 0.03);
+                traceBracketMesh.rotation.z = angle;
+                scene.add(traceBracketMesh);
+                traceBracketProgress = 0;
+            }
+
+            traceStartPos = fromPos.clone();
+            traceTarget = toMesh;
+            tracePlayerPoints = [new THREE.Vector3(fromPos.x, fromPos.y, zBar + 0.04)];
+            tracePlayerColors = [new THREE.Color(0x22c55e)];
+            mRouteStartTime = performance.now();
+            mWaitingFirstMove = true;
+            mFirstHoverTime = null;
+        }
+
+        function spawnBurst(pos) {
+            const pGeo = new THREE.SphereGeometry(0.045, 6, 6);
+            for (let i = 0; i < 8; i++) {
+                const pMat = new THREE.MeshBasicMaterial({ color: settings.targetColor, transparent: true, opacity: 1 });
+                const p = new THREE.Mesh(pGeo, pMat);
+                p.position.copy(pos);
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 1.8 + Math.random() * 2.8;
+                p.userData = {
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    vz: (Math.random() - 0.5) * 1.5,
+                    life: 1.0
+                };
+                scene.add(p);
+                bursts.push(p);
+            }
+        }
+
+        function spawnTarget(avoidPos = null) {
+            const minDist = Math.max(settings.targetSize * 3.5, 0.85);
+            let x = 0, y = EYE_HEIGHT;
+            for (let attempt = 0; attempt < 60; attempt++) {
+                x = (Math.random() * 2 - 1) * (SPAWN_HALF_W - settings.targetSize);
+                y = EYE_HEIGHT + (Math.random() * 2 - 1) * (SPAWN_HALF_H - settings.targetSize);
+                let ok = true;
+                if (avoidPos && Math.hypot(x - avoidPos.x, y - avoidPos.y) < minDist) ok = false;
+                for (let i = 0; i < targets.length && ok; i++) {
+                    if (Math.hypot(x - targets[i].position.x, y - targets[i].position.y) < minDist) ok = false;
+                }
+                if (ok) break;
+            }
+            const mesh = new THREE.Mesh(targetGeo, targetMaterial);
+            mesh.position.set(x, y, TARGET_Z);
+            mesh.scale.setScalar(0.15);
+            scene.add(mesh);
+            targets.push(mesh);
+            return mesh;
+        }
+
+        function initTargets() {
+            while (targets.length > 0) {
+                const m = targets.pop();
+                scene.remove(m);
+            }
+            for (let i = 0; i < TARGET_COUNT; i++) spawnTarget();
+        }
+
+        function updateHud() {
+            const remaining = Math.max(0, settings.duration - elapsedActiveMs / 1000);
+            const totalShots = hits + misses;
+            const acc = totalShots > 0 ? (hits / totalShots) * 100 : 100;
+            document.getElementById('hudScore').textContent = score;
+            document.getElementById('hudTime').textContent = remaining.toFixed(1);
+            document.getElementById('hudAcc').textContent = `${Math.round(acc)}%`;
+            document.getElementById('hudStreak').textContent = streak;
+
+            const outBarPct = mBarTotalMs > 0 ? (mOutBarMs / mBarTotalMs) * 100 : 0;
+            const outBoxPct = mBoxTotalMs > 0 ? (mOutBoxMs / mBoxTotalMs) * 100 : 0;
+            const avgJitter = mJitterValues.length > 0 ? mJitterValues.reduce((a, b) => a + b, 0) / mJitterValues.length : 0;
+            const avgClose = mClosenessValues.length > 0 ? mClosenessValues.reduce((a, b) => a + b, 0) / mClosenessValues.length : 100;
+            const avgFirstMove = mFirstMoveTimes.length > 0 ? Math.round(mFirstMoveTimes.reduce((a, b) => a + b, 0) / mFirstMoveTimes.length) : null;
+            const dirOkPct = mFirstMoveDirCount > 0 ? Math.round((mFirstMoveDirCorrect / mFirstMoveDirCount) * 100) : null;
+            const avgHoverClick = mHoverClickTimes.length > 0 ? Math.round(mHoverClickTimes.reduce((a, b) => a + b, 0) / mHoverClickTimes.length) : null;
+
+            const elOutBar = document.getElementById('mLiveOutBar');
+            if (elOutBar) {
+                elOutBar.textContent = `${outBarPct.toFixed(1)}%`;
+                document.getElementById('mLiveOutBox').textContent = `${outBoxPct.toFixed(1)}%`;
+                document.getElementById('mLiveJitter').textContent = avgJitter.toFixed(2);
+                document.getElementById('mLiveClose').textContent = `${avgClose.toFixed(0)}%`;
+                document.getElementById('mLiveFirstMove').textContent = avgFirstMove !== null ? `${avgFirstMove}ms` : '--ms';
+                document.getElementById('mLiveDirOk').textContent = dirOkPct !== null ? `${dirOkPct}%` : '--%';
+                document.getElementById('mLiveHoverClick').textContent = avgHoverClick !== null ? `${avgHoverClick}ms` : '--ms';
+            }
+        }
+
+        function renderCrosshairTo(el) {
+            if (!el) return;
+            const { chStyle, chSize, chThick, chGap, chColor } = settings;
+            if (chStyle === 'dot') {
+                el.innerHTML = `<div style="width:${chSize}px;height:${chSize}px;border-radius:50%;background:${chColor};box-shadow:0 0 2px #000;"></div>`;
+            } else if (chStyle === 'cross') {
+                const total = chSize * 2 + chGap * 2 + chThick;
+                el.innerHTML = `<div style="position:relative;width:${total}px;height:${total}px;">
+                    <div style="position:absolute;left:50%;top:0;width:${chThick}px;height:${chSize}px;background:${chColor};transform:translateX(-50%);"></div>
+                    <div style="position:absolute;left:50%;bottom:0;width:${chThick}px;height:${chSize}px;background:${chColor};transform:translateX(-50%);"></div>
+                    <div style="position:absolute;top:50%;left:0;height:${chThick}px;width:${chSize}px;background:${chColor};transform:translateY(-50%);"></div>
+                    <div style="position:absolute;top:50%;right:0;height:${chThick}px;width:${chSize}px;background:${chColor};transform:translateY(-50%);"></div>
+                </div>`;
+            } else {
+                const d = chSize * 2 + chGap * 2;
+                el.innerHTML = `<div style="position:relative;width:${d}px;height:${d}px;border:${chThick}px solid ${chColor};border-radius:50%;display:flex;align-items:center;justify-content:center;">
+                    <div style="width:${Math.max(2, chThick)}px;height:${Math.max(2, chThick)}px;border-radius:50%;background:${chColor};"></div>
+                </div>`;
+            }
+        }
+
+        function requestLock() {
+            const el = renderer.domElement;
+            if (el.requestPointerLock) el.requestPointerLock();
+        }
+
+        document.addEventListener('pointerlockchange', () => {
+            const locked = document.pointerLockElement === renderer.domElement;
+            if (!locked && (gameState === 'playing' || gameState === 'ready' || gameState === 'countdown')) {
+                gameState = 'paused';
+                readyCountdownOverlay.classList.add('hidden');
+                pauseOverlay.classList.remove('hidden');
+            }
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if ((gameState !== 'playing' && gameState !== 'ready' && gameState !== 'countdown') || document.pointerLockElement !== renderer.domElement) return;
+            const sensRad = 0.0022 * settings.sensitivity;
+            yaw -= e.movementX * sensRad;
+            pitch -= e.movementY * sensRad;
+            pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+            if (gameState === 'playing' && mWaitingFirstMove && traceStartPos && traceTarget) {
+                const mag = Math.hypot(e.movementX, e.movementY);
+                if (mag >= 2.0) {
+                    const reaction = performance.now() - mRouteStartTime;
+                    mFirstMoveTimes.push(reaction);
+                    mWaitingFirstMove = false;
+
+                    // Target direction in screen space (x right, y up)
+                    const tx = traceTarget.position.x - traceStartPos.x;
+                    const ty = traceTarget.position.y - traceStartPos.y;
+                    // Mouse movement mapped to aim direction (mouse right = +x, mouse up = -movementY = +y)
+                    const mx = e.movementX;
+                    const my = -e.movementY;
+                    const dot = mx * tx + my * ty;
+                    mFirstMoveDirCount++;
+                    if (dot > 0) mFirstMoveDirCorrect++;
+                }
+            }
+        });
+
+        function goToMenu() {
+            gameState = 'menu';
+            clearTraceBar();
+            if (document.pointerLockElement) document.exitPointerLock();
+            readyCountdownOverlay.classList.add('hidden');
+            pauseOverlay.classList.add('hidden');
+            resultsScreen.classList.add('hidden');
+            hud.classList.add('hidden');
+            if (metricsHud) metricsHud.classList.add('hidden');
+            keybindHint.classList.add('hidden');
+            crosshairLayer.classList.remove('flex');
+            crosshairLayer.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            syncSettingsUI();
+        }
+
+        function triggerShot() {
+            raycaster.setFromCamera(centerNDC, camera);
+            const intersects = raycaster.intersectObjects(targets, false);
+            if (intersects.length > 0) {
+                const hitMesh = intersects[0].object;
+                const hitPos = hitMesh.position.clone();
+                const idx = targets.indexOf(hitMesh);
+                if (idx !== -1) {
+                    targets.splice(idx, 1);
+                    scene.remove(hitMesh);
+                }
+
+                const now = performance.now();
+                totalTtkMs += now - lastHitMs;
+                lastHitMs = now;
+
+                // Score how closely the player's movement followed the perfect line
+                let lineBonus = 0;
+                if (settings.showTrace && traceStartPos && traceTarget && traceSampleCount > 0) {
+                    const avgErr = traceErrorSum / traceSampleCount;
+                    const timeRatio = traceTotalMs > 0 ? traceOnMs / traceTotalMs : 1;
+                    const errScore = Math.max(0, 1 - avgErr / TRACE_BAR_HALF_WIDTH);
+                    const closenessPct = Math.max(0, Math.min(100, errScore * 100));
+                    mClosenessValues.push(closenessPct);
+
+                    // Straightness / Jitter: (actual path length / ideal straight length) - 1
+                    const idealLen = Math.hypot(
+                        traceTarget.position.x - traceStartPos.x,
+                        traceTarget.position.y - traceStartPos.y
+                    );
+                    if (idealLen > 0.1 && tracePlayerPoints.length >= 2) {
+                        let actualLen = 0;
+                        for (let p = 1; p < tracePlayerPoints.length; p++) {
+                            actualLen += Math.hypot(
+                                tracePlayerPoints[p].x - tracePlayerPoints[p - 1].x,
+                                tracePlayerPoints[p].y - tracePlayerPoints[p - 1].y
+                            );
+                        }
+                        mJitterValues.push(Math.max(0, actualLen / idealLen - 1));
+                    }
+
+                    if (mFirstHoverTime !== null) {
+                        mHoverClickTimes.push(Math.max(0, now - mFirstHoverTime));
+                        mFirstHoverTime = null;
+                    }
+
+                    const lineGradePct = Math.max(0, Math.min(100, (errScore * 0.7 + timeRatio * 0.3) * 100));
+                    lineBonus = Math.round(lineGradePct * 0.5);
+                    showTraceGradePopup(lineGradePct, lineBonus);
+
+                    // Save route snapshot for the post-round review map
+                    recordedRoutes.push({
+                        start: { x: traceStartPos.x, y: traceStartPos.y },
+                        end: { x: traceTarget.position.x, y: traceTarget.position.y },
+                        points: tracePlayerPoints.map((pt, idx) => ({
+                            x: pt.x,
+                            y: pt.y,
+                            color: '#' + (tracePlayerColors[idx] ? tracePlayerColors[idx].getHexString() : '22c55e')
+                        })),
+                        gradePct: lineGradePct,
+                        bonus: lineBonus
+                    });
+                }
+
+                hits++;
+                streak++;
+                const bonus = settings.streakBonus ? Math.min(100, streak * 5) : 0;
+                score += 100 + bonus + lineBonus;
+
+                playHitSound();
+                spawnBurst(hitPos);
+                spawnTarget(hitPos);
+
+                // Create multiline trace corridor from this hit target to the nearest active target
+                if (settings.showTrace && targets.length > 0) {
+                    let nearest = targets[0];
+                    let bestDist = hitPos.distanceTo(nearest.position);
+                    for (let i = 1; i < targets.length; i++) {
+                        const d = hitPos.distanceTo(targets[i].position);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            nearest = targets[i];
+                        }
+                    }
+                    createTraceBar(hitPos, nearest);
+                } else {
+                    clearTraceBar();
+                }
+
+                // Flash hitmarker
+                hitmarkerEl.classList.remove('hidden', 'hitmarker-active');
+                void hitmarkerEl.offsetWidth;
+                hitmarkerEl.classList.add('hitmarker-active');
+            } else {
+                misses++;
+                streak = 0;
+                score = Math.max(0, score - 25);
+            }
+
+            updateHud();
+        }
+
+        window.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            if (gameState === 'ready') {
+                gameState = 'countdown';
+                countdownRemainingMs = 3000;
+                readyText.classList.add('hidden');
+                countdownNumber.classList.remove('hidden');
+                countdownNumber.textContent = '3';
+                return;
+            }
+            if (gameState === 'playing') triggerShot();
+        });
+
+        // --- Round Lifecycle ---
+        function startRound() {
+            yaw = 0; pitch = 0;
+            camera.rotation.set(0, 0, 0);
+
+            score = 0; hits = 0; misses = 0; streak = 0;
+            elapsedActiveMs = 0; totalTtkMs = 0;
+            traceTotalMs = 0; traceOnMs = 0;
+            mOutBarMs = 0; mOutBoxMs = 0; mBarTotalMs = 0; mBoxTotalMs = 0;
+            mFirstMoveTimes = []; mFirstMoveDirCount = 0; mFirstMoveDirCorrect = 0;
+            mHoverClickTimes = []; mJitterValues = []; mClosenessValues = [];
+            mWaitingFirstMove = false; mFirstHoverTime = null;
+            recordedRoutes = [];
+            activeRouteFilter = -1;
+            clearTraceBar();
+            const now = performance.now();
+            roundStartMs = now; lastHitMs = now; lastFrameMs = now;
+
+            initTargets();
+            updateHud();
+
+            gameState = 'ready';
+            startScreen.classList.add('hidden');
+            pauseOverlay.classList.add('hidden');
+            resultsScreen.classList.add('hidden');
+            settingsModal.classList.add('hidden');
+            hud.classList.remove('hidden');
+            if (metricsHud) metricsHud.classList.remove('hidden');
+            keybindHint.classList.remove('hidden');
+            crosshairLayer.classList.remove('hidden');
+            crosshairLayer.classList.add('flex');
+            readyCountdownOverlay.classList.remove('hidden');
+            readyText.classList.remove('hidden');
+            countdownNumber.classList.add('hidden');
+
+            requestLock();
+        }
+
+        function resumeRound() {
+            if (gameState !== 'paused') return;
+            gameState = 'playing';
+            lastFrameMs = performance.now();
+            lastHitMs = performance.now();
+            pauseOverlay.classList.add('hidden');
+            crosshairLayer.classList.remove('hidden');
+            crosshairLayer.classList.add('flex');
+            requestLock();
+        }
+
+        function endRound() {
+            gameState = 'results';
+            clearTraceBar();
+            if (document.pointerLockElement) document.exitPointerLock();
+
+            hud.classList.add('hidden');
+            if (metricsHud) metricsHud.classList.add('hidden');
+            keybindHint.classList.add('hidden');
+            crosshairLayer.classList.remove('flex');
+            crosshairLayer.classList.add('hidden');
+            pauseOverlay.classList.add('hidden');
+
+            const totalShots = hits + misses;
+            const acc = totalShots > 0 ? (hits / totalShots) * 100 : 0;
+            const avgTtk = hits > 0 ? Math.round(totalTtkMs / hits) : 0;
+            const sps = totalShots / settings.duration;
+
+            const prevPb = getPersonalBest(settings.duration);
+            const isNewPb = score > prevPb && score > 0;
+            const currentPb = isNewPb ? score : prevPb;
+            if (isNewPb) setPersonalBest(settings.duration, score);
+
+            document.getElementById('resDuration').textContent = settings.duration;
+            document.getElementById('resScore').textContent = score;
+            document.getElementById('resPb').textContent = currentPb;
+            document.getElementById('resAcc').textContent = `${acc.toFixed(1)}%`;
+            document.getElementById('resTtk').innerHTML = `${avgTtk}<span class="text-xs text-slate-400">ms</span>`;
+            document.getElementById('resSps').textContent = sps.toFixed(1);
+            document.getElementById('resHits').textContent = hits;
+            document.getElementById('resMisses').textContent = misses;
+            document.getElementById('newPbBadge').classList.toggle('hidden', !isNewPb);
+
+            const outBarPct = mBarTotalMs > 0 ? (mOutBarMs / mBarTotalMs) * 100 : 0;
+            const outBoxPct = mBoxTotalMs > 0 ? (mOutBoxMs / mBoxTotalMs) * 100 : 0;
+            const avgJitter = mJitterValues.length > 0 ? mJitterValues.reduce((a, b) => a + b, 0) / mJitterValues.length : 0;
+            const avgClose = mClosenessValues.length > 0 ? mClosenessValues.reduce((a, b) => a + b, 0) / mClosenessValues.length : 100;
+            const avgFirstMove = mFirstMoveTimes.length > 0 ? Math.round(mFirstMoveTimes.reduce((a, b) => a + b, 0) / mFirstMoveTimes.length) : null;
+            const dirOkPct = mFirstMoveDirCount > 0 ? Math.round((mFirstMoveDirCorrect / mFirstMoveDirCount) * 100) : null;
+            const avgHoverClick = mHoverClickTimes.length > 0 ? Math.round(mHoverClickTimes.reduce((a, b) => a + b, 0) / mHoverClickTimes.length) : null;
+
+            document.getElementById('resOutBar').textContent = `${outBarPct.toFixed(1)}%`;
+            document.getElementById('resOutBox').textContent = `${outBoxPct.toFixed(1)}%`;
+            document.getElementById('resJitter').textContent = avgJitter.toFixed(2);
+            document.getElementById('resClose').textContent = `${avgClose.toFixed(0)}%`;
+            document.getElementById('resFirstMove').textContent = avgFirstMove !== null ? `${avgFirstMove}ms` : '--ms';
+            document.getElementById('resDirOk').textContent = dirOkPct !== null ? `${dirOkPct}%` : '--%';
+            document.getElementById('resHoverClick').textContent = avgHoverClick !== null ? `${avgHoverClick}ms` : '--ms';
+
+            const routeSection = document.getElementById('routeReviewSection');
+            if (recordedRoutes.length > 0) {
+                routeSection.classList.remove('hidden');
+                activeRouteFilter = -1;
+                renderRouteMap();
+            } else {
+                routeSection.classList.add('hidden');
+            }
+
+            resultsScreen.classList.remove('hidden');
+            syncSettingsUI();
+        }
+
+        function renderRouteMap() {
+            const canvas = document.getElementById('routeMapCanvas');
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 3);
+            const cssW = Math.max(1, rect.width || 880);
+            const cssH = Math.max(1, rect.height || 488);
+            const w = Math.floor(cssW * dpr);
+            const h = Math.floor(cssH * dpr);
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.clearRect(0, 0, w, h);
+
+            // Background grid matching 18m x 10m spawn wall
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, '#090d16');
+            bgGrad.addColorStop(1, '#060910');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            const padX = 36 * dpr;
+            const padY = 24 * dpr;
+            const plotW = Math.max(10, w - padX * 2);
+            const plotH = Math.max(10, h - padY * 2);
+
+            const toX = (wx) => padX + ((wx + SPAWN_HALF_W) / (SPAWN_HALF_W * 2)) * plotW;
+            const toY = (wy) => padY + (1 - ((wy - (EYE_HEIGHT - SPAWN_HALF_H)) / (SPAWN_HALF_H * 2))) * plotH;
+
+            // Subtle 1m minor & 2m major grid lines
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+            ctx.lineWidth = Math.max(1, dpr * 0.6);
+            for (let gx = -SPAWN_HALF_W; gx <= SPAWN_HALF_W; gx += 1) {
+                const px = toX(gx);
+                ctx.beginPath(); ctx.moveTo(px, padY); ctx.lineTo(px, padY + plotH); ctx.stroke();
+            }
+            for (let gy = 0; gy <= SPAWN_HALF_H * 2; gy += 1) {
+                const py = toY(gy);
+                ctx.beginPath(); ctx.moveTo(padX, py); ctx.lineTo(padX + plotW, py); ctx.stroke();
+            }
+
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+            ctx.lineWidth = Math.max(1, dpr * 0.9);
+            ctx.font = `${Math.round(10 * dpr)}px "JetBrains Mono", monospace`;
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            for (let gx = -SPAWN_HALF_W; gx <= SPAWN_HALF_W; gx += 2) {
+                const px = toX(gx);
+                ctx.beginPath(); ctx.moveTo(px, padY); ctx.lineTo(px, padY + plotH); ctx.stroke();
+                ctx.fillText(`${gx}m`, px, padY + plotH + 5 * dpr);
+            }
+
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            for (let gy = 0; gy <= SPAWN_HALF_H * 2; gy += 2) {
+                const py = toY(gy);
+                ctx.beginPath(); ctx.moveTo(padX, py); ctx.lineTo(padX + plotW, py); ctx.stroke();
+                ctx.fillText(`${gy}m`, padX - 6 * dpr, py);
+            }
+
+            // Center crosshair axes (eye level)
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.35)';
+            ctx.lineWidth = Math.max(1, dpr * 1.1);
+            ctx.beginPath(); ctx.moveTo(toX(0), padY); ctx.lineTo(toX(0), padY + plotH); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(padX, toY(EYE_HEIGHT)); ctx.lineTo(padX + plotW, toY(EYE_HEIGHT)); ctx.stroke();
+
+            // Outer border of spawn wall
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
+            ctx.lineWidth = Math.max(1, dpr * 1.2);
+            ctx.strokeRect(padX, padY, plotW, plotH);
+
+            const isSingle = activeRouteFilter !== -1;
+            const indices = !isSingle
+                ? recordedRoutes.map((_, i) => i)
+                : [Math.max(0, Math.min(recordedRoutes.length - 1, activeRouteFilter))];
+
+            const drawArrowHead = (x0, y0, x1, y1, size, color, alpha = 1) => {
+                const angle = Math.atan2(y1 - y0, x1 - x0);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x1 - size * Math.cos(angle - Math.PI / 6), y1 - size * Math.sin(angle - Math.PI / 6));
+                ctx.lineTo(x1 - size * Math.cos(angle + Math.PI / 6), y1 - size * Math.sin(angle + Math.PI / 6));
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            };
+
+            indices.forEach((idx) => {
+                const r = recordedRoutes[idx];
+                if (!r) return;
+                const sx = toX(r.start.x), sy = toY(r.start.y);
+                const ex = toX(r.end.x), ey = toY(r.end.y);
+
+                const barWidthPx = (TRACE_BAR_HALF_WIDTH * 2 / (SPAWN_HALF_W * 2)) * plotW;
+                const angle = Math.atan2(ey - sy, ex - sx);
+                const segLen = Math.hypot(ex - sx, ey - sy);
+
+                ctx.save();
+                // Full corridor bar (prominent & crisp when inspecting a single route)
+                if (segLen > 1) {
+                    const padPx = (Math.max(settings.targetSize * 1.4, TRACE_BAR_HALF_WIDTH) / (SPAWN_HALF_W * 2)) * plotW;
+                    const ux = Math.cos(angle) * padPx;
+                    const uy = Math.sin(angle) * padPx;
+                    const nx = -Math.sin(angle) * (barWidthPx / 2);
+                    const ny = Math.cos(angle) * (barWidthPx / 2);
+                    ctx.fillStyle = isSingle ? 'rgba(16, 185, 129, 0.22)' : 'rgba(16, 185, 129, 0.08)';
+                    ctx.strokeStyle = isSingle ? 'rgba(52, 211, 153, 0.7)' : 'rgba(16, 185, 129, 0.2)';
+                    ctx.lineWidth = Math.max(1, dpr * (isSingle ? 1.5 : 0.8));
+                    ctx.beginPath();
+                    ctx.moveTo(sx - ux + nx, sy - uy + ny);
+                    ctx.lineTo(ex + ux + nx, ey + uy + ny);
+                    ctx.lineTo(ex + ux - nx, ey + uy - ny);
+                    ctx.lineTo(sx - ux - nx, sy - uy - ny);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                }
+
+                // Perfect center line
+                ctx.strokeStyle = isSingle ? 'rgba(254, 240, 138, 0.9)' : 'rgba(254, 240, 138, 0.22)';
+                ctx.lineWidth = Math.max(1, dpr * (isSingle ? 1.8 : 0.8));
+                ctx.setLineDash([6 * dpr, 5 * dpr]);
+                ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Direction chevrons along the bar
+                if (segLen > 24 * dpr) {
+                    const step = isSingle ? 46 * dpr : 95 * dpr;
+                    for (let d = step; d < segLen - 12 * dpr; d += step) {
+                        const ax = sx + Math.cos(angle) * d;
+                        const ay = sy + Math.sin(angle) * d;
+                        drawArrowHead(sx, sy, ax, ay, (isSingle ? 9 : 6.5) * dpr, isSingle ? '#fef08a' : 'rgba(254, 240, 138, 0.45)', isSingle ? 0.95 : 0.65);
+                    }
+                }
+
+                // Player's actual color-coded aim path + direction arrows
+                if (r.points.length >= 2) {
+                    ctx.lineWidth = Math.max(1.5, dpr * (isSingle ? 3.2 : 1.7));
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.globalAlpha = isSingle ? 1.0 : 0.82;
+                    for (let i = 1; i < r.points.length; i++) {
+                        const p0 = r.points[i - 1];
+                        const p1 = r.points[i];
+                        ctx.strokeStyle = p1.color || '#22c55e';
+                        ctx.beginPath();
+                        ctx.moveTo(toX(p0.x), toY(p0.y));
+                        ctx.lineTo(toX(p1.x), toY(p1.y));
+                        ctx.stroke();
+                    }
+
+                    // Final travel direction arrow at end of player's path
+                    const tail0 = r.points[r.points.length - 2];
+                    const tail1 = r.points[r.points.length - 1];
+                    drawArrowHead(
+                        toX(tail0.x), toY(tail0.y),
+                        toX(tail1.x), toY(tail1.y),
+                        (isSingle ? 12 : 7.5) * dpr,
+                        tail1.color || '#22c55e',
+                        isSingle ? 1.0 : 0.85
+                    );
+                    ctx.globalAlpha = 1.0;
+                }
+
+                // Start & End target markers
+                ctx.fillStyle = '#cbd5e1';
+                ctx.beginPath(); ctx.arc(sx, sy, (isSingle ? 5.5 : 3.2) * dpr, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#06b6d4';
+                ctx.beginPath(); ctx.arc(ex, ey, (isSingle ? 6.8 : 4.0) * dpr, 0, Math.PI * 2); ctx.fill();
+                if (isSingle) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 1.8 * dpr;
+                    ctx.stroke();
+                }
+                ctx.restore();
+            });
+
+            const idxLabel = document.getElementById('routeIndexLabel');
+            const detailLabel = document.getElementById('routeDetailLabel').querySelector('span');
+            const allBtn = document.getElementById('routeAllBtn');
+            if (!isSingle) {
+                idxLabel.textContent = `All (${recordedRoutes.length})`;
+                const avg = recordedRoutes.reduce((acc, r) => acc + r.gradePct, 0) / Math.max(1, recordedRoutes.length);
+                detailLabel.textContent = `Showing ${recordedRoutes.length} routes • Avg Line: ${avg.toFixed(0)}%`;
+                allBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300 transition';
+            } else {
+                const r = recordedRoutes[activeRouteFilter];
+                idxLabel.textContent = `${activeRouteFilter + 1} / ${recordedRoutes.length}`;
+                detailLabel.textContent = `Route #${activeRouteFilter + 1} • Line Score: ${r.gradePct.toFixed(0)}% (+${r.bonus} pts) • Start → Target`;
+                allBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-800/70 text-slate-300 hover:bg-slate-700 transition';
+            }
+        }
+
+        // --- Sync Settings UI ---
+        function syncSettingsUI() {
+            document.querySelectorAll('.dur-btn').forEach(btn => {
+                const d = parseInt(btn.dataset.duration, 10);
+                btn.className = d === settings.duration
+                    ? 'dur-btn py-2.5 rounded-xl font-mono-num text-sm font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300 transition'
+                    : 'dur-btn py-2.5 rounded-xl font-mono-num text-sm font-bold border border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-700 transition';
+            });
+
+            document.getElementById('pbDurationLabel').textContent = `${settings.duration}s`;
+            document.getElementById('startScreenPb').textContent = getPersonalBest(settings.duration);
+
+            document.getElementById('inputSens').value = settings.sensitivity;
+            document.getElementById('valSens').textContent = settings.sensitivity.toFixed(2);
+            document.getElementById('inputFov').value = settings.fov;
+            document.getElementById('valFov').textContent = `${settings.fov}°`;
+            document.getElementById('inputWallDist').value = settings.wallDistance;
+            document.getElementById('valWallDist').textContent = `${settings.wallDistance.toFixed(1)}m`;
+
+            const angDeg = getAngularDiameterDeg(settings.targetSize, settings.wallDistance);
+            document.getElementById('inputTargetSize').value = settings.targetSize;
+            document.getElementById('valTargetSize').textContent = `${settings.targetSize.toFixed(2)}m (${angDeg.toFixed(2)}°)`;
+
+            document.getElementById('inputTargetColor').value = settings.targetColor;
+            document.getElementById('inputStreakBonus').checked = settings.streakBonus;
+            document.getElementById('inputShowTrace').checked = settings.showTrace;
+            document.getElementById('inputSpeedBracket').checked = settings.speedBracket;
+            document.getElementById('inputBracketSpeed').value = settings.bracketSpeed;
+            document.getElementById('valBracketSpeed').textContent = `${settings.bracketSpeed.toFixed(1)} m/s`;
+            document.getElementById('inputBracketLength').value = settings.bracketLength;
+            document.getElementById('valBracketLength').textContent = `${settings.bracketLength.toFixed(1)} m`;
+            document.getElementById('startSpeedBracketToggle').checked = settings.speedBracket;
+            document.getElementById('startBracketSpeed').value = settings.bracketSpeed;
+            document.getElementById('startValBracketSpeed').textContent = `${settings.bracketSpeed.toFixed(1)} m/s`;
+            document.getElementById('startBracketLength').value = settings.bracketLength;
+            document.getElementById('startValBracketLength').textContent = `${settings.bracketLength.toFixed(1)} m`;
+            document.querySelectorAll('.theme-btn').forEach(b => {
+                const active = b.dataset.theme === settings.arenaTheme;
+                b.className = active
+                    ? 'theme-btn py-2 rounded-xl text-xs font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300 transition'
+                    : 'theme-btn py-2 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300 transition';
+            });
+
+            document.querySelectorAll('.chstyle-btn').forEach(b => {
+                const active = b.dataset.chstyle === settings.chStyle;
+                b.className = active
+                    ? 'chstyle-btn py-1.5 rounded-lg text-xs font-bold border border-cyan-400 bg-cyan-500/20 text-cyan-300'
+                    : 'chstyle-btn py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-800/60 text-slate-300';
+            });
+
+            document.getElementById('valChSize').textContent = `${settings.chSize}px`;
+            document.getElementById('inputChSize').value = settings.chSize;
+            document.getElementById('valChThick').textContent = `${settings.chThick}px`;
+            document.getElementById('inputChThick').value = settings.chThick;
+            document.getElementById('valChGap').textContent = `${settings.chGap}px`;
+            document.getElementById('inputChGap').value = settings.chGap;
+            document.getElementById('inputChColor').value = settings.chColor;
+
+            camera.fov = hFovToVFov(settings.fov, camera.aspect);
+            camera.updateProjectionMatrix();
+
+            renderCrosshairTo(document.getElementById('crosshairRender'));
+            renderCrosshairTo(document.getElementById('crosshairPreview'));
+        }
+
+        // --- Resize ---
+        window.addEventListener('resize', () => {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            camera.aspect = w / h;
+            camera.fov = hFovToVFov(settings.fov, camera.aspect);
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+            if (gameState === 'results' && recordedRoutes.length > 0) {
+                renderRouteMap();
+            }
+        });
+
+        // --- Main Animation Loop ---
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, Math.max(0, (now - lastFrameMs) / 1000));
+            lastFrameMs = now;
+
+            if (gameState === 'countdown') {
+                countdownRemainingMs -= dt * 1000;
+                if (countdownRemainingMs <= 0) {
+                    readyCountdownOverlay.classList.add('hidden');
+                    gameState = 'playing';
+                    const startNow = performance.now();
+                    roundStartMs = startNow;
+                    lastHitMs = startNow;
+                    lastFrameMs = startNow;
+                } else {
+                    countdownNumber.textContent = String(Math.ceil(countdownRemainingMs / 1000));
+                }
+            } else if (gameState === 'playing') {
+                elapsedActiveMs += dt * 1000;
+                if (elapsedActiveMs >= settings.duration * 1000) {
+                    endRound();
+                } else {
+                    updateHud();
+                }
+            }
+
+            // Smooth pop-in scale animation for spawned targets
+            for (let i = 0; i < targets.length; i++) {
+                const m = targets[i];
+                if (m.scale.x < 1) {
+                    const s = Math.min(1, m.scale.x + dt * 9.0);
+                    m.scale.setScalar(s);
+                }
+            }
+
+            // Update hit burst particles
+            for (let i = bursts.length - 1; i >= 0; i--) {
+                const p = bursts[i];
+                p.userData.life -= dt * 4.0;
+                if (p.userData.life <= 0) {
+                    scene.remove(p);
+                    p.material.dispose();
+                    bursts.splice(i, 1);
+                } else {
+                    p.position.x += p.userData.vx * dt;
+                    p.position.y += p.userData.vy * dt;
+                    p.position.z += p.userData.vz * dt;
+                    p.material.opacity = p.userData.life;
+                    p.scale.setScalar(Math.max(0.1, p.userData.life));
+                }
+            }
+
+            // Check if crosshair is staying inside the Multiline Trace bar and draw color-coded path
+            // Check if crosshair is staying inside the Multiline Trace bar / moving Speed Bracket
+            if (gameState === 'playing' && traceBarMesh && settings.showTrace) {
+                // Advance the moving speed bracket zone along the bar
+                if (traceBracketMesh && traceStartPos && traceTarget) {
+                    const segLen = Math.hypot(
+                        traceTarget.position.x - traceStartPos.x,
+                        traceTarget.position.y - traceStartPos.y
+                    );
+                    if (segLen > 0.05) {
+                        traceBracketProgress = Math.min(1, traceBracketProgress + (settings.bracketSpeed * dt) / segLen);
+                        const bx = traceStartPos.x + (traceTarget.position.x - traceStartPos.x) * traceBracketProgress;
+                        const by = traceStartPos.y + (traceTarget.position.y - traceStartPos.y) * traceBracketProgress;
+                        traceBracketMesh.position.set(bx, by, WALL_Z + 0.11);
+                        traceBracketMesh.rotation.z = traceBarAngle;
+                    }
+                }
+
+                raycaster.setFromCamera(centerNDC, camera);
+                const hitsBar = raycaster.intersectObject(traceBarMesh, false);
+                const hitsBracket = traceBracketMesh ? raycaster.intersectObject(traceBracketMesh, false) : [];
+                const hitsActiveTarget = traceTarget && raycaster.intersectObject(traceTarget, false).length > 0;
+                if (hitsActiveTarget && mFirstHoverTime === null) {
+                    mFirstHoverTime = performance.now();
+                }
+
+                const inBar = hitsBar.length > 0 || hitsActiveTarget;
+                const inBox = traceBracketMesh ? (hitsBracket.length > 0 || hitsActiveTarget) : inBar;
+                const onTrack = (settings.speedBracket && traceBracketMesh) ? inBox : inBar;
+
+                mBarTotalMs += dt * 1000;
+                if (!inBar) mOutBarMs += dt * 1000;
+                if (settings.speedBracket && traceBracketMesh) {
+                    mBoxTotalMs += dt * 1000;
+                    if (!inBox) mOutBoxMs += dt * 1000;
+                }
+
+                traceTotalMs += dt * 1000;
+                if (onTrack) {
+                    traceOnMs += dt * 1000;
+                    traceBarMesh.material.color.setHex(0x10b981); // Green when inside
+                    traceBarMesh.material.opacity = settings.speedBracket ? 0.18 : 0.28;
+                    if (traceBracketMesh) {
+                        traceBracketMesh.material.color.setHex(0x22c55e); // Green when inside moving zone
+                        traceBracketMesh.material.opacity = 0.62;
+                    }
+                } else {
+                    traceBarMesh.material.color.setHex(0xf43f5e); // Red when outside
+                    traceBarMesh.material.opacity = settings.speedBracket ? 0.25 : 0.45;
+                    if (traceBracketMesh) {
+                        traceBracketMesh.material.color.setHex(0xf43f5e); // Red when outside moving zone
+                        traceBracketMesh.material.opacity = 0.68;
+                    }
+                }
+
+                // Sample crosshair intersection on the bar plane to draw your movement path
+                if (traceStartPos && traceTarget) {
+                    const zBar = WALL_Z + 0.08;
+                    wallPlane.constant = -zBar;
+                    if (raycaster.ray.intersectPlane(wallPlane, wallIntersectPt)) {
+                        const dist = distPointToSegment2D(
+                            wallIntersectPt.x, wallIntersectPt.y,
+                            traceStartPos.x, traceStartPos.y,
+                            traceTarget.position.x, traceTarget.position.y
+                        );
+                        traceErrorSum += Math.min(dist, TRACE_BAR_HALF_WIDTH * 1.5);
+                        traceSampleCount++;
+
+                        const lastPt = tracePlayerPoints[tracePlayerPoints.length - 1];
+                        const newPt = new THREE.Vector3(wallIntersectPt.x, wallIntersectPt.y, zBar + 0.04);
+                        if (!lastPt || lastPt.distanceToSquared(newPt) > 0.0025) {
+                            tracePlayerPoints.push(newPt);
+                            tracePlayerColors.push(getTraceColorForDistance(dist));
+                            if (tracePlayerPoints.length > 260) {
+                                tracePlayerPoints.shift();
+                                tracePlayerColors.shift();
+                            }
+                            updatePlayerTraceLine();
+                        }
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- Bind UI Events ---
+        document.getElementById('startBtn').addEventListener('click', startRound);
+        document.getElementById('resumeBtn').addEventListener('click', resumeRound);
+        document.getElementById('pauseRestartBtn').addEventListener('click', startRound);
+        document.getElementById('replayBtn').addEventListener('click', startRound);
+        document.getElementById('pauseMenuBtn').addEventListener('click', goToMenu);
+        document.getElementById('resultsMenuBtn').addEventListener('click', goToMenu);
+
+        document.getElementById('routeAllBtn').addEventListener('click', () => {
+            if (recordedRoutes.length === 0) return;
+            activeRouteFilter = -1;
+            renderRouteMap();
+        });
+        document.getElementById('routePrevBtn').addEventListener('click', () => {
+            if (recordedRoutes.length === 0) return;
+            if (activeRouteFilter === -1) activeRouteFilter = recordedRoutes.length - 1;
+            else activeRouteFilter = (activeRouteFilter - 1 + recordedRoutes.length) % recordedRoutes.length;
+            renderRouteMap();
+        });
+        document.getElementById('routeNextBtn').addEventListener('click', () => {
+            if (recordedRoutes.length === 0) return;
+            if (activeRouteFilter === -1) activeRouteFilter = 0;
+            else activeRouteFilter = (activeRouteFilter + 1) % recordedRoutes.length;
+            renderRouteMap();
+        });
+
+        const openSettings = () => settingsModal.classList.remove('hidden');
+        const closeSettings = () => settingsModal.classList.add('hidden');
+
+        document.getElementById('openSettingsFromStartBtn').addEventListener('click', openSettings);
+        document.getElementById('pauseSettingsBtn').addEventListener('click', openSettings);
+        document.getElementById('resultsSettingsBtn').addEventListener('click', openSettings);
+        document.getElementById('closeSettingsBtn').addEventListener('click', closeSettings);
+        document.getElementById('saveSettingsBtn').addEventListener('click', () => { saveSettings(); closeSettings(); });
+
+        document.querySelectorAll('.dur-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.duration = parseInt(btn.dataset.duration, 10);
+                saveSettings(); syncSettingsUI();
+            });
+        });
+
+        document.getElementById('inputSens').addEventListener('input', (e) => {
+            settings.sensitivity = parseFloat(e.target.value); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputFov').addEventListener('input', (e) => {
+            settings.fov = parseInt(e.target.value, 10); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputWallDist').addEventListener('input', (e) => {
+            settings.wallDistance = parseFloat(e.target.value); updateWallDistance(); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputTargetSize').addEventListener('input', (e) => {
+            settings.targetSize = parseFloat(e.target.value); rebuildTargetAppearance(); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('resetExactBtn').addEventListener('click', () => {
+            settings.fov = DEFAULT_SETTINGS.fov;
+            settings.sensitivity = DEFAULT_SETTINGS.sensitivity;
+            settings.wallDistance = DEFAULT_SETTINGS.wallDistance;
+            settings.targetSize = DEFAULT_SETTINGS.targetSize;
+            updateWallDistance();
+            rebuildTargetAppearance();
+            saveSettings();
+            syncSettingsUI();
+        });
+        document.getElementById('inputTargetColor').addEventListener('input', (e) => {
+            settings.targetColor = e.target.value; rebuildTargetAppearance(); saveSettings(); syncSettingsUI();
+        });
+        document.querySelectorAll('.tc-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.targetColor = btn.dataset.tcolor; rebuildTargetAppearance(); saveSettings(); syncSettingsUI();
+            });
+        });
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.arenaTheme = btn.dataset.theme; applyArenaTheme(); saveSettings(); syncSettingsUI();
+            });
+        });
+        document.getElementById('inputStreakBonus').addEventListener('change', (e) => {
+            settings.streakBonus = e.target.checked; saveSettings();
+        });
+        document.getElementById('inputShowTrace').addEventListener('change', (e) => {
+            settings.showTrace = e.target.checked;
+            if (!settings.showTrace) clearTraceBar();
+            saveSettings();
+        });
+        document.getElementById('inputSpeedBracket').addEventListener('change', (e) => {
+            settings.speedBracket = e.target.checked;
+            saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputBracketSpeed').addEventListener('input', (e) => {
+            settings.bracketSpeed = parseFloat(e.target.value);
+            saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputBracketLength').addEventListener('input', (e) => {
+            settings.bracketLength = parseFloat(e.target.value);
+            saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('startSpeedBracketToggle').addEventListener('change', (e) => {
+            settings.speedBracket = e.target.checked;
+            saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('startBracketSpeed').addEventListener('input', (e) => {
+            settings.bracketSpeed = parseFloat(e.target.value);
+            saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('startBracketLength').addEventListener('input', (e) => {
+            settings.bracketLength = parseFloat(e.target.value);
+            saveSettings(); syncSettingsUI();
+        });
+        document.querySelectorAll('.chstyle-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                settings.chStyle = btn.dataset.chstyle; saveSettings(); syncSettingsUI();
+            });
+        });
+        document.getElementById('inputChSize').addEventListener('input', (e) => {
+            settings.chSize = parseInt(e.target.value, 10); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputChThick').addEventListener('input', (e) => {
+            settings.chThick = parseFloat(e.target.value); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputChGap').addEventListener('input', (e) => {
+            settings.chGap = parseInt(e.target.value, 10); saveSettings(); syncSettingsUI();
+        });
+        document.getElementById('inputChColor').addEventListener('input', (e) => {
+            settings.chColor = e.target.value; saveSettings(); syncSettingsUI();
+        });
+
+        // Start loop
+        window.onload = () => {
+            syncSettingsUI();
+            lastFrameMs = performance.now();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
